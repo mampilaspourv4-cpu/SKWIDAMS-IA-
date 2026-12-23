@@ -1,0 +1,6 @@
+{
+  "name": "SKWIDAMS IA",
+  "description": "Assistant IA grand public natif Android par Spoutnik Holding : chat streaming, 5 modèles spécialisés, codes d'accès, appel vocal, fonctions guidées et connecteurs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

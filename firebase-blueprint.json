@@ -1,0 +1,187 @@
+{
+  "entities": {
+    "ModelConfig": {
+      "title": "ModelConfig",
+      "description": "Configuration des 5 modèles spécialisés SKWIDAMS IA modifiable par l'administrateur.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Nom complet du modèle (ex: Skwid Flash 1.1)" },
+        "shortName": { "type": "string", "description": "Nom court affiché dans la barre de saisie (ex: Flash 1.1)" },
+        "version": { "type": "string", "description": "Numéro de version" },
+        "specialty": { "type": "string", "description": "Spécialité en une ligne" },
+        "description": { "type": "string", "description": "Description courte" },
+        "systemPrompt": { "type": "string", "description": "Consigne système propre au modèle" },
+        "free": { "type": "boolean", "description": "Vrai si gratuit et accessible sans code" },
+        "maxEffort": { "type": "string", "enum": ["low", "medium", "high", "max", "ultra"] },
+        "order": { "type": "integer", "description": "Ordre d'affichage" },
+        "geminiModel": { "type": "string", "description": "Identifiant Gemini principal" },
+        "fallbackModel": { "type": "string", "description": "Identifiant Gemini de secours" },
+        "defaultWebSearch": { "type": "boolean", "description": "Active la recherche web par défaut" },
+        "codeTag": { "type": "string", "enum": ["", "MUSE", "CODE", "SCOUT", "ABYSS"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "shortName", "version", "specialty", "description", "systemPrompt", "free", "maxEffort", "order", "geminiModel", "fallbackModel", "defaultWebSearch", "codeTag", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil et préférences privées de l'utilisateur.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "responseStyle": { "type": "string", "enum": ["normal", "concise", "detailed", "pedagogical"] },
+        "defaultEffort": { "type": "string", "enum": ["low", "medium", "high", "max", "ultra"] },
+        "defaultModelId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "responseStyle", "defaultEffort", "defaultModelId", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Fil de conversation appartenant strictement à un utilisateur.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "modelId": { "type": "string" },
+        "effort": { "type": "string", "enum": ["low", "medium", "high", "max", "ultra"] },
+        "lastMessagePreview": { "type": "string" },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "modelId", "effort", "lastMessagePreview", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message d'une conversation (utilisateur ou modèle).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "text": { "type": "string" },
+        "modelId": { "type": "string" },
+        "effort": { "type": "string" },
+        "webSearchUsed": { "type": "boolean" },
+        "sources": { "type": "array" },
+        "hasImage": { "type": "boolean" },
+        "imagePrompt": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "text", "modelId", "effort", "webSearchUsed", "sources", "hasImage", "createdAt"]
+    },
+    "UnlockedModel": {
+      "title": "UnlockedModel",
+      "description": "Modèle débloqué définitivement via un code d'accès valide dans une transaction atomique.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "modelId": { "type": "string", "enum": ["muse", "code", "scout", "abyss"] },
+        "codeId": { "type": "string" },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "modelId", "codeId", "unlockedAt"]
+    },
+    "AccessCode": {
+      "title": "AccessCode",
+      "description": "Code d'accès à usage unique (ID = code SKWID-XXXXXXXX-MODELE).",
+      "type": "object",
+      "properties": {
+        "modelId": { "type": "string", "enum": ["muse", "code", "scout", "abyss"] },
+        "modelTag": { "type": "string", "enum": ["MUSE", "CODE", "SCOUT", "ABYSS"] },
+        "used": { "type": "boolean" },
+        "usedBy": { "type": "string" },
+        "usedByEmail": { "type": "string" },
+        "usedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["modelId", "modelTag", "used", "createdBy", "createdAt"]
+    },
+    "DailyUsage": {
+      "title": "DailyUsage",
+      "description": "Compteurs quotidiens de quotas par utilisateur (remis à zéro par jour).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dayKey": { "type": "string" },
+        "totalMessages": { "type": "integer" },
+        "flashMessages": { "type": "integer" },
+        "museMessages": { "type": "integer" },
+        "codeMessages": { "type": "integer" },
+        "scoutMessages": { "type": "integer" },
+        "abyssMessages": { "type": "integer" },
+        "imagesGenerated": { "type": "integer" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dayKey", "totalMessages", "flashMessages", "museMessages", "codeMessages", "scoutMessages", "abyssMessages", "imagesGenerated", "lastMessageAt", "updatedAt"]
+    },
+    "SecurityTracker": {
+      "title": "SecurityTracker",
+      "description": "Suivi des échecs de saisie de code d'accès par utilisateur.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "failedAttempts": { "type": "integer" },
+        "windowStartMs": { "type": "integer" },
+        "lockedUntilMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "failedAttempts", "windowStartMs", "lockedUntilMs", "updatedAt"]
+    },
+    "ConnectorState": {
+      "title": "ConnectorState",
+      "description": "État d'activation des connecteurs autorisés (aucun jeton stocké).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "connectorId": { "type": "string", "enum": ["gmail", "calendar", "drive"] },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "connectorId", "enabled", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/models/{modelId}": {
+      "schema": { "$ref": "#/entities/ModelConfig" },
+      "description": "Configuration globale des modèles IA."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil et réglages privés."
+    },
+    "/users/{userId}/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Historique des conversations de l'utilisateur."
+    },
+    "/users/{userId}/conversations/{convId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages d'une conversation."
+    },
+    "/users/{userId}/unlockedModels/{modelId}": {
+      "schema": { "$ref": "#/entities/UnlockedModel" },
+      "description": "Modèles débloqués pour ce compte."
+    },
+    "/accessCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/AccessCode" },
+      "description": "Codes d'accès à usage unique (non listables hors admin)."
+    },
+    "/users/{userId}/usage/{dayKey}": {
+      "schema": { "$ref": "#/entities/DailyUsage" },
+      "description": "Quotas quotidiens par utilisateur."
+    },
+    "/users/{userId}/security/{docId}": {
+      "schema": { "$ref": "#/entities/SecurityTracker" },
+      "description": "Compteur d'échecs de codes d'accès."
+    },
+    "/users/{userId}/connectors/{connectorId}": {
+      "schema": { "$ref": "#/entities/ConnectorState" },
+      "description": "Activation des connecteurs sans jeton."
+    }
+  }
+}

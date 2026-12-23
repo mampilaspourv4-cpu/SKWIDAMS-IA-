@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="skwid_bg">#FF241C19</color>
+    <color name="skwid_surface">#FF312A24</color>
+    <color name="skwid_border">#FF473E39</color>
+    <color name="skwid_accent">#FFD0643E</color>
+    <color name="skwid_cream">#FFF5EFE6</color>
+</resources>

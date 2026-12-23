@@ -1,0 +1,351 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() == 'mampilaspourv4@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCodeId(codeId) {
+      return codeId is string &&
+             codeId.size() >= 19 && codeId.size() <= 20 &&
+             codeId.matches('^SKWID-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}-(MUSE|CODE|SCOUT|ABYSS)$');
+    }
+
+    function isValidDayKey(dayKey) {
+      return dayKey is string && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidEffort(effort) {
+      return effort in ['low', 'medium', 'high', 'max', 'ultra'];
+    }
+
+    function isValidStyle(style) {
+      return style in ['normal', 'concise', 'detailed', 'pedagogical'];
+    }
+
+    function isValidLockedModelId(modelId) {
+      return modelId in ['muse', 'code', 'scout', 'abyss'];
+    }
+
+    function expectedTagForModel(modelId) {
+      return modelId == 'muse' ? 'MUSE'
+           : modelId == 'code' ? 'CODE'
+           : modelId == 'scout' ? 'SCOUT'
+           : modelId == 'abyss' ? 'ABYSS'
+           : '';
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+
+    function isValidModelConfig(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.shortName is string && data.shortName.size() >= 1 && data.shortName.size() <= 30 &&
+             data.version is string && data.version.size() >= 1 && data.version.size() <= 20 &&
+             data.specialty is string && data.specialty.size() >= 1 && data.specialty.size() <= 160 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 500 &&
+             data.systemPrompt is string && data.systemPrompt.size() >= 1 && data.systemPrompt.size() <= 6000 &&
+             data.free is bool &&
+             isValidEffort(data.maxEffort) &&
+             data.order is int && data.order >= 1 && data.order <= 100 &&
+             data.geminiModel is string && data.geminiModel.size() >= 1 && data.geminiModel.size() <= 80 &&
+             data.fallbackModel is string && data.fallbackModel.size() >= 1 && data.fallbackModel.size() <= 80 &&
+             data.defaultWebSearch is bool &&
+             data.codeTag in ['', 'MUSE', 'CODE', 'SCOUT', 'ABYSS'] &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() <= 60 &&
+             data.email is string && data.email.size() <= 160 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             isValidStyle(data.responseStyle) &&
+             isValidEffort(data.defaultEffort) &&
+             data.defaultModelId is string && data.defaultModelId.size() >= 1 && data.defaultModelId.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data, userId) {
+      return data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 40 &&
+             isValidEffort(data.effort) &&
+             data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200 &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.userId == userId &&
+             data.role in ['user', 'model'] &&
+             data.text is string && data.text.size() <= 32000 &&
+             data.modelId is string && data.modelId.size() <= 40 &&
+             data.effort is string && data.effort.size() <= 20 &&
+             data.webSearchUsed is bool &&
+             data.sources is list && data.sources.size() <= 12 &&
+             (data.sources.size() == 0 || data.sources[0] is string) &&
+             data.hasImage is bool &&
+             (!('imagePrompt' in data) || (data.imagePrompt is string && data.imagePrompt.size() <= 1000)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUnlockedModel(data, userId, modelId) {
+      return data.userId == userId &&
+             data.modelId == modelId &&
+             isValidLockedModelId(modelId) &&
+             isValidCodeId(data.codeId) &&
+             data.codeId.matches('^SKWID-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}-' + expectedTagForModel(modelId) + '$') &&
+             isValidTimestamp(data.unlockedAt);
+    }
+
+    function isValidAccessCodeCreate(data, codeId) {
+      return isValidCodeId(codeId) &&
+             isValidLockedModelId(data.modelId) &&
+             data.modelTag == expectedTagForModel(data.modelId) &&
+             codeId.matches('^SKWID-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}-' + data.modelTag + '$') &&
+             data.used == false &&
+             !('usedBy' in data) &&
+             !('usedByEmail' in data) &&
+             !('usedAt' in data) &&
+             data.createdBy == request.auth.uid &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAccessCodeRedeem(data, oldData) {
+      return oldData.used == false &&
+             data.used == true &&
+             data.usedBy == request.auth.uid &&
+             (!('usedByEmail' in data) || (data.usedByEmail is string && data.usedByEmail.size() <= 160)) &&
+             isValidTimestamp(data.usedAt) &&
+             data.modelId == oldData.modelId &&
+             data.modelTag == oldData.modelTag &&
+             data.createdBy == oldData.createdBy &&
+             data.createdAt == oldData.createdAt;
+    }
+
+    function isValidDailyUsage(data, userId, dayKey) {
+      return data.userId == userId &&
+             data.dayKey == dayKey &&
+             isValidDayKey(dayKey) &&
+             data.totalMessages is int && data.totalMessages >= 0 && data.totalMessages <= 500 &&
+             data.flashMessages is int && data.flashMessages >= 0 && data.flashMessages <= 20 &&
+             data.museMessages is int && data.museMessages >= 0 && data.museMessages <= 40 &&
+             data.codeMessages is int && data.codeMessages >= 0 && data.codeMessages <= 40 &&
+             data.scoutMessages is int && data.scoutMessages >= 0 && data.scoutMessages <= 40 &&
+             data.abyssMessages is int && data.abyssMessages >= 0 && data.abyssMessages <= 40 &&
+             data.imagesGenerated is int && data.imagesGenerated >= 0 && data.imagesGenerated <= 5 &&
+             isValidTimestamp(data.lastMessageAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSecurityTracker(data, userId) {
+      return data.userId == userId &&
+             data.failedAttempts is int && data.failedAttempts >= 0 && data.failedAttempts <= 100 &&
+             data.windowStartMs is int && data.windowStartMs >= 0 &&
+             data.lockedUntilMs is int && data.lockedUntilMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConnectorState(data, userId, connectorId) {
+      return data.userId == userId &&
+             data.connectorId == connectorId &&
+             connectorId in ['gmail', 'calendar', 'drive'] &&
+             data.enabled is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTIONS ---
+
+    // 1. Model Catalog (read by signed-in users, managed by admin)
+    match /models/{modelId} {
+      allow get: if isSignedIn() && isValidId(modelId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(modelId) &&
+                       incoming().keys().hasAll(['name', 'shortName', 'version', 'specialty', 'description', 'systemPrompt', 'free', 'maxEffort', 'order', 'geminiModel', 'fallbackModel', 'defaultWebSearch', 'codeTag', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'shortName', 'version', 'specialty', 'description', 'systemPrompt', 'free', 'maxEffort', 'order', 'geminiModel', 'fallbackModel', 'defaultWebSearch', 'codeTag', 'updatedAt']) &&
+                       isValidModelConfig(incoming());
+      allow update: if isAdmin() && isValidId(modelId) &&
+                       isValidModelConfig(incoming()) &&
+                       incoming().keys().hasOnly(['name', 'shortName', 'version', 'specialty', 'description', 'systemPrompt', 'free', 'maxEffort', 'order', 'geminiModel', 'fallbackModel', 'defaultWebSearch', 'codeTag', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(modelId);
+    }
+
+    // 2. Access Codes (CRITICAL: NO list except admin; atomic redemption paired with unlockedModels)
+    match /accessCodes/{codeId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() || (isSignedIn() && isValidCodeId(codeId));
+      allow create: if isAdmin() &&
+                       incoming().keys().hasAll(['modelId', 'modelTag', 'used', 'createdBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['modelId', 'modelTag', 'used', 'createdBy', 'createdAt']) &&
+                       isValidAccessCodeCreate(incoming(), codeId);
+      allow update: if (
+        isSignedIn() && isValidCodeId(codeId) && (
+          isAdmin() || (
+            isValidAccessCodeRedeem(incoming(), existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedBy', 'usedByEmail', 'usedAt']) &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/unlockedModels/$(existing().modelId)) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/unlockedModels/$(existing().modelId)).data.codeId == codeId
+          )
+        )
+      );
+      allow delete: if isAdmin() && isValidCodeId(codeId);
+    }
+
+    // 3. User-scoped Private Profile & Subcollections
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'responseStyle', 'defaultEffort', 'defaultModelId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'responseStyle', 'defaultEffort', 'defaultModelId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'responseStyle', 'defaultEffort', 'defaultModelId', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Conversations
+      match /conversations/{convId} {
+        allow get: if isOwner(userId) && isValidId(convId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(convId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'modelId', 'effort', 'lastMessagePreview', 'messageCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'modelId', 'effort', 'lastMessagePreview', 'messageCount', 'createdAt', 'updatedAt']) &&
+                         isValidConversation(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(convId) &&
+                         isValidConversation(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'modelId', 'effort', 'lastMessagePreview', 'messageCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(convId);
+
+        // Messages inside a conversation
+        match /messages/{msgId} {
+          allow get: if isOwner(userId) && isValidId(convId) && isValidId(msgId);
+          allow list: if isOwner(userId) && isValidId(convId);
+          allow create: if isOwner(userId) && isValidId(convId) && isValidId(msgId) &&
+                           incoming().keys().hasAll(['userId', 'role', 'text', 'modelId', 'effort', 'webSearchUsed', 'sources', 'hasImage', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'role', 'text', 'modelId', 'effort', 'webSearchUsed', 'sources', 'hasImage', 'imagePrompt', 'createdAt']) &&
+                           isValidChatMessage(incoming(), userId);
+          allow update: if isOwner(userId) && isValidId(convId) && isValidId(msgId) &&
+                           isValidChatMessage(incoming(), userId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().role == existing().role &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['text', 'webSearchUsed', 'sources', 'hasImage', 'imagePrompt']);
+          allow delete: if isOwner(userId) && isValidId(convId) && isValidId(msgId);
+        }
+      }
+
+      // Unlocked Models (ATOMICALLY tied to a valid unused accessCode redeemed in the SAME batch/transaction)
+      match /unlockedModels/{modelId} {
+        allow get: if isOwner(userId) && isValidId(modelId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidUnlockedModel(incoming(), userId, modelId) &&
+                         incoming().keys().hasAll(['userId', 'modelId', 'codeId', 'unlockedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'modelId', 'codeId', 'unlockedAt']) &&
+                         exists(/databases/$(database)/documents/accessCodes/$(incoming().codeId)) &&
+                         get(/databases/$(database)/documents/accessCodes/$(incoming().codeId)).data.used == false &&
+                         get(/databases/$(database)/documents/accessCodes/$(incoming().codeId)).data.modelId == modelId &&
+                         getAfter(/databases/$(database)/documents/accessCodes/$(incoming().codeId)).data.used == true &&
+                         getAfter(/databases/$(database)/documents/accessCodes/$(incoming().codeId)).data.usedBy == request.auth.uid;
+        allow update: if isAdmin() && isValidLockedModelId(modelId) && isValidUnlockedModel(incoming(), userId, modelId);
+        allow delete: if isAdmin() && isValidLockedModelId(modelId);
+      }
+
+      // Daily Quotas (monotonic counters per day)
+      match /usage/{dayKey} {
+        allow get: if isOwner(userId) && isValidDayKey(dayKey);
+        allow list: if false;
+        allow create: if isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'dayKey', 'totalMessages', 'flashMessages', 'museMessages', 'codeMessages', 'scoutMessages', 'abyssMessages', 'imagesGenerated', 'lastMessageAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dayKey', 'totalMessages', 'flashMessages', 'museMessages', 'codeMessages', 'scoutMessages', 'abyssMessages', 'imagesGenerated', 'lastMessageAt', 'updatedAt']) &&
+                         isValidDailyUsage(incoming(), userId, dayKey);
+        allow update: if isOwner(userId) &&
+                         isValidDailyUsage(incoming(), userId, dayKey) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dayKey == existing().dayKey &&
+                         incoming().totalMessages >= existing().totalMessages &&
+                         incoming().flashMessages >= existing().flashMessages &&
+                         incoming().museMessages >= existing().museMessages &&
+                         incoming().codeMessages >= existing().codeMessages &&
+                         incoming().scoutMessages >= existing().scoutMessages &&
+                         incoming().abyssMessages >= existing().abyssMessages &&
+                         incoming().imagesGenerated >= existing().imagesGenerated &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['totalMessages', 'flashMessages', 'museMessages', 'codeMessages', 'scoutMessages', 'abyssMessages', 'imagesGenerated', 'lastMessageAt', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Failed code attempt tracker (client-enforced UX + basic schema)
+      match /security/{docId} {
+        allow get: if isOwner(userId) && docId == 'codeAttempts';
+        allow list: if false;
+        allow create: if isOwner(userId) && docId == 'codeAttempts' &&
+                         incoming().keys().hasAll(['userId', 'failedAttempts', 'windowStartMs', 'lockedUntilMs', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'failedAttempts', 'windowStartMs', 'lockedUntilMs', 'updatedAt']) &&
+                         isValidSecurityTracker(incoming(), userId);
+        allow update: if isOwner(userId) && docId == 'codeAttempts' &&
+                         isValidSecurityTracker(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['failedAttempts', 'windowStartMs', 'lockedUntilMs', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Connectors toggle state (NO OAuth tokens stored!)
+      match /connectors/{connectorId} {
+        allow get: if isOwner(userId) && connectorId in ['gmail', 'calendar', 'drive'];
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'connectorId', 'enabled', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'connectorId', 'enabled', 'updatedAt']) &&
+                         isValidConnectorState(incoming(), userId, connectorId);
+        allow update: if isOwner(userId) &&
+                         isValidConnectorState(incoming(), userId, connectorId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().connectorId == existing().connectorId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']);
+        allow delete: if isOwner(userId) && connectorId in ['gmail', 'calendar', 'drive'];
+      }
+    }
+  }
+}
